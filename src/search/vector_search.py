@@ -2,6 +2,7 @@
 패턴 2 - 1단계: 벡터 검색
 Neo4j Vector Index(norm_embedding)를 사용해 자연어 질문에서 후보 Norm을 반환합니다.
 """
+
 from src.db_connection import Neo4jConnection
 from src.generate_embedding import get_embedding
 

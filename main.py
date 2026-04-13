@@ -1,6 +1,7 @@
 from src.db_connection import Neo4jConnection
 from src.generate_embedding import add_embeddings_to_norms
 from src.search import route_search, print_results, aggregate_search
+from src.compliance_search import check_compliance
 
 
 def search_fact(conn: Neo4jConnection, question: str):
@@ -61,6 +62,43 @@ def search_direct_aggregate(conn: Neo4jConnection, cypher: str, label: str):
     print_results(results)
 
 
+def check_ad_compliance(conn: Neo4jConnection, ad_text: str):
+    """
+    광고 문구 컴플라이언스 체커 — LLM 합성 이전 단계까지 실행합니다.
+
+    파이프라인:
+      문구 분할 → 벡터 검색(Top-10, 임계값 0.75) → 그래프 확장
+    출력:
+      라우팅 경로 / 탐지된 Norm 후보 / 구조화 컨텍스트 / 감사 추적 요약
+    """
+    print(f"\n{'='*60}")
+    print(f"[컴플라이언스 체크] {ad_text}")
+    print("=" * 60)
+
+    result = check_compliance(conn, ad_text)
+
+    # ── 라우팅 & 분할 ─────────────────────────────────────────────
+    print(f"\n[라우팅]  {result['route']}")
+    print(f"[분할 청크] {result['chunks']}")
+
+    # ── 벡터 검색 결과 ────────────────────────────────────────────
+    candidates = result["candidates"]
+    print(f"\n[Norm 후보] {len(candidates)}건 탐지 (threshold=0.75)")
+    for c in candidates:
+        print(
+            f"  · {c['normId']}  score={c['score']:.4f}"
+            f"  severity={c.get('severity', '-')}"
+            f"  | 탐지 문구: \"{c['matchedChunk']}\""
+        )
+
+    # ── 그래프 확장 컨텍스트 (LLM 입력용) ─────────────────────────
+    print(f"\n{result['contextMd']}")
+
+    # ── 감사 추적 요약 ────────────────────────────────────────────
+    trail = result["auditTrail"]
+    print(f"[감사] 시작={trail['startedAt']}  완료={trail['finishedAt']}")
+
+
 def main():
     conn = Neo4jConnection()
     conn.verify_connection()
@@ -73,7 +111,7 @@ def main():
     # search_fact(conn, "제22조 제4항이 뭐죠?")
     # search_fact(conn, "제22조 제4항 제1호가 뭐죠?")
     # search_fact(conn, "제22조 제4항 제1호 다목이 뭐죠?")
-    search_fact(conn, "제22조 제4항 제1호 다목 위반 시 과태료 한도?")
+    # search_fact(conn, "제22조 제4항 제1호 다목 위반 시 과태료 한도?")
 
     # 개념 검색
     # search_concept(conn, "보험료를 일 단위로 표시하면 어떤 규정에 위반되나요?")
@@ -98,6 +136,9 @@ def main():
     #     """,
     #     label="광고 위반 관련 제재 상세 목록",
     # )
+
+    # 광고 문구 컴플라이언스 체크 (LLM 합성 이전 단계)
+    check_ad_compliance(conn, "하루 1,000원으로 평생 보장! 가입 즉시 100% 지급!")
 
     conn.close()
 
