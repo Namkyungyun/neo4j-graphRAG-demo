@@ -1,0 +1,54 @@
+flowchart TD
+Start([광고 문구 입력]) --> Input["원문: '하루 1,000원으로 평생 보장!<br/>가입 즉시 100% 지급!'"]
+
+Input --> Seg[Clause Segmentation]
+Seg --> Chunks["분할 청크<br/>• 원문 전체<br/>• '하루 1,000원으로 평생 보장'<br/>• '가입 즉시 100% 지급'"]
+
+Chunks --> Embed[Query Embedding<br/>bge-m3 / OpenAI-3 / E5]
+
+Embed --> VSearch[["Stage 1: Vector Search<br/>Neo4j db.index.vector.queryNodes<br/>TOP_K = 20 (Recall 우선)"]]
+
+VSearch --> Floor{"최소 바닥 임계값<br/>score ≥ 0.55"}
+Floor -->|Pass| Candidates["후보 Norm 다수<br/>(예: 10~15개)"]
+Floor -->|Fail| Empty([위반 0건 반환])
+
+Candidates --> Rerank[["Stage 2: Cross-Encoder Reranker<br/>BAAI/bge-reranker-v2-m3<br/>query + summary 동시 인코딩"]]
+
+Rerank --> RerankFilter{"Reranker Score > 0<br/>(logit 기준)"}
+RerankFilter -->|Pass| TopN["재정렬된 Top-5 Norm"]
+RerankFilter -->|Fail| Empty
+
+TopN --> GraphExpand[["Stage 3: Graph Traversal<br/>Cypher 단일 쿼리"]]
+
+GraphExpand --> GraphData["구조화 컨텍스트<br/>• Provision (근거 조항)<br/>• Actor (적용 주체)<br/>• Product (적용 상품)<br/>• Sanction (제재 금액)"]
+
+GraphData --> LLM[["Stage 4: LLM Synthesis<br/>JSON Schema 강제<br/>컨텍스트 外 생성 금지"]]
+
+LLM --> Verify{"LLM 재검증<br/>Confidence ≥ 0.8?"}
+Verify -->|Yes| Final([최종 위반 판정 JSON])
+Verify -->|No| Review([검토 필요 플래그])
+
+Final --> Audit[(Audit Trail 로깅<br/>입력/점수/쿼리/응답)]
+Review --> Audit
+
+subgraph Calibration ["오프라인 캘리브레이션 (주기적 수행)"]
+direction LR
+EvalSet[(Eval Set<br/>50~100개 골드 라벨)] --> PRCurve[Precision-Recall Curve]
+PRCurve --> OptThreshold["Recall ≥ 0.95 보장<br/>최적 threshold 산출"]
+OptThreshold -.-> Floor
+OptThreshold -.-> RerankFilter
+end
+
+classDef stage fill:#2c3e50,stroke:#1a252f,color:#fff,stroke-width:2px
+classDef decision fill:#f39c12,stroke:#d68910,color:#fff
+classDef data fill:#3498db,stroke:#2874a6,color:#fff
+classDef terminal fill:#27ae60,stroke:#1e8449,color:#fff
+classDef warning fill:#e74c3c,stroke:#c0392b,color:#fff
+classDef calib fill:#9b59b6,stroke:#6c3483,color:#fff
+
+class VSearch,Rerank,GraphExpand,LLM stage
+class Floor,RerankFilter,Verify decision
+class Chunks,Candidates,TopN,GraphData data
+class Final,Start terminal
+class Empty,Review warning
+class EvalSet,PRCurve,OptThreshold calib

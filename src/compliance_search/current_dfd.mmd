@@ -1,0 +1,53 @@
+flowchart TD
+Start([광고 문구 입력]) --> Input["원문: '하루 1,000원으로 평생 보장!<br/>가입 즉시 100% 지급!'"]
+
+Input --> Router{"라우팅<br/>제N조 패턴 포함?"}
+Router -->|"Yes (제N조 명시)"| RouteA["route = cypher_direct"]
+Router -->|"No (일반 광고 문구)"| RouteB["route = vector_then_graph"]
+
+RouteA --> Seg
+RouteB --> Seg
+
+Seg[Clause Segmentation<br/>규칙 기반 분할<br/>구분자: , ! ? 접속사 등] --> Chunks["분할 청크<br/>• 원문 전체 (항상 첫 항목)<br/>• 분할 청크1, 청크2, …<br/>(최소 5자 미만 필터링 · 중복 제거)"]
+
+Chunks --> VSearch[["Stage 1: Vector Search<br/>청크별 search_norms_by_vector()<br/>TOP_K = 10 · threshold = 0.75"]]
+
+VSearch --> Dedup["동일 normId 중복 제거<br/>(최고 score 항목 유지)<br/>score 내림차순 정렬"]
+
+Dedup --> Floor{"score ≥ 0.75?"}
+Floor -->|Pass| Candidates["후보 Norm 목록<br/>(normId, summary, deonticType,<br/>severity, score, matchedChunk)"]
+Floor -->|Fail| Empty([후보 0건 → context 비어있음])
+
+Candidates --> GraphExpand[["Stage 2: Graph Traversal<br/>expand_compliance_context()<br/>단일 Cypher 왕복"]]
+
+GraphExpand --> GraphData["구조화 컨텍스트<br/>• citations  : Provision (근거 조항)<br/>• actors     : Actor (적용 주체)<br/>• products   : ProductType (적용 상품)<br/>• channels   : AdChannel (광고 채널)<br/>• sanctions  : Sanction (제재 금액·유형·근거)"]
+
+GraphData --> ContextMd["format_context_for_llm()<br/>LLM 프롬프트 삽입용<br/>마크다운 블록 생성<br/>(score · matchedChunk 포함)"]
+
+ContextMd --> Result(["반환 dict<br/>adText / route / chunks<br/>candidates / context<br/>contextMd / auditTrail"])
+
+Result --> Audit[(Audit Trail 로깅<br/>startedAt · adText · threshold · topK<br/>routing · segmentation<br/>vectorSearch · graphExpansion<br/>finishedAt)]
+
+Empty --> Result
+
+subgraph NotImplemented ["미구현 단계 (dfd.mmd 계획에만 존재)"]
+direction LR
+Reranker["Stage: Cross-Encoder Reranker<br/>BAAI/bge-reranker-v2-m3<br/>(미구현)"]
+LLM["Stage: LLM Synthesis<br/>JSON Schema 강제<br/>(미구현)"]
+Verify["LLM 재검증<br/>Confidence ≥ 0.8<br/>(미구현)"]
+Calibration["오프라인 캘리브레이션<br/>Eval Set · PR Curve · 최적 threshold<br/>(미구현)"]
+end
+
+classDef stage fill:#2c3e50,stroke:#1a252f,color:#fff,stroke-width:2px
+classDef decision fill:#f39c12,stroke:#d68910,color:#fff
+classDef data fill:#3498db,stroke:#2874a6,color:#fff
+classDef terminal fill:#27ae60,stroke:#1e8449,color:#fff
+classDef warning fill:#e74c3c,stroke:#c0392b,color:#fff
+classDef notimpl fill:#95a5a6,stroke:#7f8c8d,color:#fff,stroke-dasharray: 5 5
+
+class VSearch,GraphExpand stage
+class Router,Floor decision
+class Chunks,Candidates,GraphData,ContextMd data
+class Result,Start terminal
+class Empty warning
+class Reranker,LLM,Verify,Calibration notimpl

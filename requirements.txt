@@ -2,3 +2,5 @@ neo4j
 python-dotenv
 openai
 streamlit
+pdfplumber
+pyyaml

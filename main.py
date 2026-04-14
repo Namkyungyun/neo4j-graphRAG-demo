@@ -138,7 +138,7 @@ def main():
     # )
 
     # 광고 문구 컴플라이언스 체크 (LLM 합성 이전 단계)
-    check_ad_compliance(conn, "하루 1,000원으로 평생 보장! 가입 즉시 100% 지급!")
+    # check_ad_compliance(conn, "하루 1,000원으로 평생 보장! 가입 즉시 100% 지급!")
 
     conn.close()
 
